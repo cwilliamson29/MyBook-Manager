@@ -1,22 +1,17 @@
-import os
+import platform
 import sys
-import tempfile
 import threading
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox
 import customtkinter as ctk
+import datetime
 
 from windows.settings_helpers.updater import (
     APP_VERSION,
-    get_current_version,
-    get_configured_repo,
-    check_for_updates,
-    download_update_package,
-    apply_update,
-    restart_application,
-    open_release_page,
-    get_platform_info
+    prepare_update,
+    launch_update_installer,
+    open_release_page
 )
 
 # Colors matching the application theme
@@ -42,6 +37,7 @@ class UpdateDialog(ctk.CTkToplevel):
         self.parent_window = parent_window
         self.release_info = release_info
         self.on_update_completed = on_update_completed
+        self.installer_path = None
 
         self.title("Software Update Available")
         self.center_on_parent(parent_window, 560, 620)
@@ -160,7 +156,10 @@ class UpdateDialog(ctk.CTkToplevel):
 
         target_asset = self.release_info.get("target_asset")
         asset_desc = f"Package: {target_asset.get('name')}" if target_asset else "Platform: Cross-Platform Source Archive"
-        plat_info = get_platform_info()
+        plat_info = {
+            "os_name": platform.system(),
+            "arch": platform.machine()
+        }
         os_desc = f"{plat_info['os_name']} ({plat_info['arch']})"
 
         self.info_status_label = ctk.CTkLabel(
@@ -239,136 +238,213 @@ class UpdateDialog(ctk.CTkToplevel):
         if self.is_downloading:
             return
 
-        target_asset = self.release_info.get("target_asset")
-        download_url = target_asset.get("download_url") if target_asset else self.release_info.get("zipball_url")
-
-        if not download_url:
-            messagebox.showerror(
-                "Update Error",
-                "No valid download URL was found for this release.\nPlease visit GitHub to download manually.",
-                parent=self
-            )
-            return
-
         self.is_downloading = True
         self.is_cancelled = False
-        self.action_btn.configure(state="disabled", text="Updating...")
-        self.close_btn.configure(text="Cancel", command=self.cancel_download)
-        self.progress_bar.set(0)
-        self.status_detail_label.configure(text="Connecting to GitHub...", text_color="#58a6ff")
 
-        def _progress(downloaded, total, percent, speed):
+        self.action_btn.configure(
+            state="disabled",
+            text="Preparing Update..."
+        )
+        self.close_btn.configure(
+            text="Cancel",
+            command=self.cancel_download
+        )
+
+        self.progress_bar.set(0)
+        self.status_detail_label.configure(
+            text="Preparing database backup...",
+            text_color="#58a6ff"
+        )
+
+        def _progress(downloaded, total, percent):
             def _ui():
                 if self.is_cancelled:
                     return
+
                 self.progress_bar.set(percent)
+
                 if total > 0:
                     mb_down = downloaded / (1024 * 1024)
-                    mb_tot = total / (1024 * 1024)
-                    speed_mb = speed / (1024 * 1024)
-                    pct_str = f"{int(percent * 100)}%"
+                    mb_total = total / (1024 * 1024)
+
                     self.status_detail_label.configure(
-                        text=f"Downloading: {mb_down:.1f} MB / {mb_tot:.1f} MB ({pct_str}) • {speed_mb:.1f} MB/s",
+                        text=(
+                            f"Downloading: {mb_down:.1f} MB / "
+                            f"{mb_total:.1f} MB "
+                            f"({int(percent * 100)}%)"
+                        ),
                         text_color="#58a6ff"
                     )
                 else:
-                    mb_down = downloaded / (1024 * 1024)
-                    speed_mb = speed / (1024 * 1024)
                     self.status_detail_label.configure(
-                        text=f"Downloading: {mb_down:.1f} MB • {speed_mb:.1f} MB/s",
+                        text=f"Downloading: {downloaded / (1024 * 1024):.1f} MB",
                         text_color="#58a6ff"
                     )
+
             self.after(0, _ui)
+
+        def _status(msg):
+            self.after(
+                0,
+                lambda: self.status_detail_label.configure(
+                    text=msg,
+                    text_color="#e3b341"
+                )
+            )
 
         def _cancel_check():
             return self.is_cancelled
 
         def _worker():
-            # Create temp destination file
-            fd, temp_file_path = tempfile.mkstemp(prefix="mybook_pkg_", suffix=".zip")
-            os.close(fd)
-            self.download_temp_file = temp_file_path
+            try:
+                result = prepare_update(
+                    self.release_info,
+                    progress_callback=_progress,
+                    cancel_check=_cancel_check,
+                    status_callback=_status
+                )
 
-            success = download_update_package(
-                download_url,
-                temp_file_path,
-                progress_callback=_progress,
-                cancel_check=_cancel_check
-            )
-
-            if not success or self.is_cancelled:
-                def _on_cancel():
+                def _finished():
                     self.is_downloading = False
-                    self.action_btn.configure(state="normal", text="Download & Install")
-                    self.close_btn.configure(text="Close", command=self.on_close)
-                    self.status_detail_label.configure(text="Download cancelled.", text_color="#f85149")
-                    if self.download_temp_file and os.path.exists(self.download_temp_file):
-                        try:
-                            os.remove(self.download_temp_file)
-                        except Exception:
-                            pass
-                self.after(0, _on_cancel)
-                return
 
-            def _status_cb(msg):
-                self.after(0, lambda: self.status_detail_label.configure(text=msg, text_color="#e3b341"))
+                    if self.is_cancelled:
+                        self.status_detail_label.configure(
+                            text="Update cancelled.",
+                            text_color="#f85149"
+                        )
+                        self.action_btn.configure(
+                            state="normal",
+                            text="Download & Install"
+                        )
+                        self.close_btn.configure(
+                            text="Close",
+                            command=self.on_close
+                        )
+                        return
 
-            install_result = apply_update(temp_file_path, self.release_info, status_callback=_status_cb)
+                    if not result.get("success"):
+                        error = result.get(
+                            "error",
+                            "Unable to prepare the update."
+                        )
 
-            if os.path.exists(temp_file_path):
-                try:
-                    os.remove(temp_file_path)
-                except Exception:
-                    pass
+                        self.status_detail_label.configure(
+                            text=f"Update preparation failed: {error}",
+                            text_color="#f85149"
+                        )
+                        self.action_btn.configure(
+                            state="normal",
+                            text="Retry Update"
+                        )
+                        self.close_btn.configure(
+                            text="Close",
+                            command=self.on_close
+                        )
 
-            def _on_finished():
-                self.is_downloading = False
-                if install_result.get("success"):
+                        messagebox.showerror(
+                            "Update Error",
+                            error,
+                            parent=self
+                        )
+                        return
+
+                    self.installer_path = result.get("installer_path")
+
+                    if not self.installer_path:
+                        self.status_detail_label.configure(
+                            text="Installer download completed, but no installer path was returned.",
+                            text_color="#f85149"
+                        )
+                        self.action_btn.configure(
+                            state="normal",
+                            text="Retry Update"
+                        )
+                        return
+
                     self.progress_bar.set(1.0)
+
                     self.status_detail_label.configure(
-                        text="✓ Update installed successfully! Restart to apply changes.",
+                        text="Update downloaded successfully. Ready to install.",
                         text_color="#3fb950"
                     )
+
                     self.action_btn.configure(
                         state="normal",
-                        text="Restart Application Now",
+                        text="Install Update & Close App",
+                        command=self.perform_install,
                         fg_color="#238636",
-                        hover_color="#2ea043",
-                        command=self.perform_restart
+                        hover_color="#2ea043"
                     )
-                    self.close_btn.configure(text="Restart Later", command=self.on_close)
-                    self.deferred_restart_command = install_result.get("deferred_command")
+
+                    self.close_btn.configure(
+                        text="Install Later",
+                        command=self.on_close
+                    )
 
                     if self.on_update_completed:
                         self.on_update_completed(self.release_info)
 
-                    if messagebox.askyesno(
-                        "Update Ready",
-                        f"MyBook Manager has been updated to v{self.release_info.get('latest_version')}!\n\nWould you like to restart the application now?",
-                        parent=self
-                    ):
-                        self.perform_restart()
-                else:
-                    err_msg = install_result.get("error", "Unknown error during installation.")
+                self.after(0, _finished)
+
+            except Exception as exc:
+                def _error():
+                    self.is_downloading = False
+
                     self.status_detail_label.configure(
-                        text=f"Installation failed: {err_msg}",
+                        text=f"Update failed: {exc}",
                         text_color="#f85149"
                     )
-                    self.action_btn.configure(state="normal", text="Retry Update")
-                    self.close_btn.configure(text="Close", command=self.on_close)
-                    messagebox.showerror("Update Installation Failed", err_msg, parent=self)
 
-            self.after(0, _on_finished)
+                    self.action_btn.configure(
+                        state="normal",
+                        text="Retry Update"
+                    )
 
-        threading.Thread(target=_worker, daemon=True).start()
+                    self.close_btn.configure(
+                        text="Close",
+                        command=self.on_close
+                    )
+
+                    messagebox.showerror(
+                        "Update Error",
+                        str(exc),
+                        parent=self
+                    )
+
+                self.after(0, _error)
+
+        threading.Thread(
+            target=_worker,
+            daemon=True
+        ).start()
+
+    def perform_install(self):
+        if not self.installer_path:
+            return
+
+        try:
+            launch_update_installer(self.installer_path)
+
+            # Close the entire application so Inno Setup
+            # can safely replace the installed application files.
+            self._root().destroy()
+
+        except Exception as exc:
+            messagebox.showerror(
+                "Installation Error",
+                f"Unable to launch the update installer:\n\n{exc}",
+                parent=self
+            )
 
     def cancel_download(self):
         if self.is_downloading:
             self.is_cancelled = True
-            self.status_detail_label.configure(text="Stopping download...", text_color="#f85149")
 
-    def perform_restart(self):
-        restart_application(self.deferred_restart_command)
+            self.status_detail_label.configure(
+                text="Stopping update preparation...",
+                text_color="#f85149"
+            )
+
 
     def on_close(self):
         if self.is_downloading:

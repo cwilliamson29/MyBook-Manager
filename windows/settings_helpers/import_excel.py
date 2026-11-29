@@ -11,10 +11,10 @@ except ImportError:
     openpyxl = None
 
 from db.config import DB_NAME
-from db.database import create_tables, clean_author_parts, normalize_author_key, combine_duplicate_authors
+from db.database import create_tables, clean_author_parts, normalize_author_key, combine_duplicate_authors, get_database_path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DB_PATH = PROJECT_ROOT / DB_NAME
+# PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DB_PATH = get_database_path()
 
 HEADER_MAP = {
     "title": ["title", "book_title", "book title", "book_name", "book name", "book", "name"],

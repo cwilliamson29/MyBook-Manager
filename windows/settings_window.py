@@ -1,3 +1,4 @@
+import platform
 import sys
 import os
 import sqlite3
@@ -18,19 +19,17 @@ from windows.settings_helpers.import_excel import import_excel_workbook
 from windows.settings_helpers.cover_fetcher import batch_fetch_covers_for_missing, fetch_cover_by_isbn
 from windows.settings_helpers.updater import (
     APP_VERSION,
-    get_current_version,
-    get_configured_repo,
     load_updater_config,
     save_updater_config,
     check_for_updates,
     open_release_page,
-    get_platform_info
 )
+from db.database import get_database_path
 from windows.update_dialog import UpdateDialog
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DB_PATH = PROJECT_ROOT / DB_NAME if not Path(DB_NAME).is_absolute() else Path(DB_NAME)
+DB_PATH = get_database_path(DB_NAME)
 
 # Theme Palette Constants (Light Mode, Dark Mode)
 CARD_BG = ("#ffffff", "#21262d")
@@ -1787,7 +1786,11 @@ class SettingsWindow(ctk.CTkToplevel):
             text_color=TEXT_MUTED
         ).pack(anchor="w", padx=12, pady=(0, 8))
 
-        plat_info = get_platform_info()
+        plat_info = {
+            "os_name": platform.system(),
+            "arch": platform.machine()
+        }
+
         info_rows = [
             ("Application Version", f"v{APP_VERSION}"),
             ("Platform OS", f"{plat_info['os_name']} ({plat_info['arch']})"),
@@ -2093,7 +2096,6 @@ class SettingsWindow(ctk.CTkToplevel):
                     )
                     self.open_update_dialog_btn.pack(side="right")
                     self.status_label.configure(text=f"Update available: v{latest_v}")
-                    self.open_update_modal()
                 else:
                     self.update_status_badge.configure(
                         text=f"Current: v{APP_VERSION}  •  ✓ Up to date",

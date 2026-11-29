@@ -6,11 +6,16 @@ from platformdirs import user_data_dir
 
 APP_NAME = "MyBook Manager"
 
-def get_database_path():
-    app_data = Path(user_data_dir(APP_NAME, appauthor=False))
-    app_data.mkdir(parents=True, exist_ok=True)
+def get_app_data_directory():
+    """Return the persistent, user-writable application data directory."""
+    path = Path(user_data_dir(APP_NAME, appauthor=False))
+    path.mkdir(parents=True, exist_ok=True)
+    return path
 
-    return app_data / "mybookmanager.db"
+
+def get_database_path(db_name="mybookmanager.db"):
+    """Return the full path to the application's SQLite database."""
+    return get_app_data_directory() / db_name
 
 def get_connection(db_name=None):
     return sqlite3.connect(get_database_path())
