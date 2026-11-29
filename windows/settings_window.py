@@ -3,6 +3,7 @@ import sys
 import os
 import sqlite3
 import threading
+import time
 from pathlib import Path
 from datetime import datetime
 import tkinter as tk
@@ -48,6 +49,8 @@ BTN_SECONDARY_TEXT = ("#1f2328", "#f0f6fc") #f0f6fc
 
 class SettingsWindow(ctk.CTkToplevel):
     def __init__(self, app):
+        start_time = time.perf_counter()
+
         super().__init__(app.root)
 
         # self.withdraw()
@@ -69,6 +72,8 @@ class SettingsWindow(ctk.CTkToplevel):
             "border_width": 1,
             "border_color": CARD_BORDER
         }
+
+        self.loaded_settings_tabs = set()
 
         # -------------------------------------------------------------
         # Header Banner
@@ -137,7 +142,8 @@ class SettingsWindow(ctk.CTkToplevel):
             segmented_button_selected_hover_color=("#388bfd", "#388bfd"),
             segmented_button_unselected_color=("#979DA2", "gray29"),
             segmented_button_unselected_hover_color=("gray70", "gray41"),
-            corner_radius=8
+            corner_radius=8,
+            command=self.on_settings_tab_changed
         )
         self.tabview.pack(fill="both", expand=True, padx=14, pady=(6, 4))
 
@@ -150,17 +156,51 @@ class SettingsWindow(ctk.CTkToplevel):
         self.about_tab = self.tabview.add("About")
 
         self.build_database_tab()
-        self.build_authors_series_tab()
-        self.build_genres_tab()
-        self.build_covers_tab()
-        self.build_import_tab()
-        self.build_appearance_tab()
-        self.build_about_tab()
+        # self.build_authors_series_tab()
+        # self.build_genres_tab()
+        # self.build_covers_tab()
+        # self.build_import_tab()
+        # self.build_appearance_tab()
+        # self.build_about_tab()
 
-        # self.deiconify()
-        # self.center_on_parent(app.root, 640, 720)
         self.geometry("640x720")
-        self.after(100, self._position_and_show)
+
+        # Build your window widgets here
+
+        print(
+            f"Window construction: "
+            f"{time.perf_counter() - start_time:.3f} seconds"
+        )
+        self.after_idle(self._position_and_show)
+
+    def on_settings_tab_changed(self):
+        selected_tab = self.tabview.get()
+
+        if selected_tab in self.loaded_settings_tabs:
+            return
+
+        if selected_tab == "Authors & Series":
+            self.build_authors_series_tab()
+
+        elif selected_tab == "Genres":
+            self.build_genres_tab()
+
+        elif selected_tab == "Cover Retrieval":
+            self.build_covers_tab()
+
+        elif selected_tab == "Import Data":
+            self.build_import_tab()
+
+        elif selected_tab == "Appearance":
+            self.build_appearance_tab()
+
+        elif selected_tab == "About":
+            self.build_about_tab()
+
+        else:
+            return
+
+        self.loaded_settings_tabs.add(selected_tab)
 
     # =========================================================================
     # TAB 1: DATABASE MANAGEMENT
@@ -2138,18 +2178,23 @@ class SettingsWindow(ctk.CTkToplevel):
         self.app.settings_window = None
         self.destroy()
 
-
     def _position_and_show(self):
         parent = self.app.root
 
-        if parent.winfo_width() <= 1:
-            self.after(50, self._position_and_show)
-            return
+        parent.update_idletasks()
 
-        x = parent.winfo_x() + (parent.winfo_width() - 640) // 2
-        y = parent.winfo_y() + (parent.winfo_height() - 720) // 2
-        self.geometry(f"640x720+{x}+{y}")
-        self.attributes('-topmost', True)
-        self.attributes('-topmost', False)
+        window_width = 640
+        window_height = 720
+
+        parent_width = parent.winfo_width()
+        parent_height = parent.winfo_height()
+
+        x = parent.winfo_rootx() + (parent_width - window_width) // 2
+        y = parent.winfo_rooty() + (parent_height - window_height) // 2
+
+        self.geometry(
+            f"{window_width}x{window_height}+{x}+{y}"
+        )
+
         self.lift()
-        self.focus()
+        self.focus_force()
