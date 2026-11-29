@@ -1,10 +1,11 @@
 import sqlite3
 from db import config
+from db import database
 from db.database import clean_author_parts, normalize_author_key
 
 
 def get_connection():
-    return sqlite3.connect(config.DB_NAME)
+    return sqlite3.connect(database.get_database_path())
 
 def add_book(data):
     if len(data) == 10:

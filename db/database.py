@@ -1,10 +1,19 @@
 import re
 import sqlite3
+from pathlib import Path
+from platformdirs import user_data_dir
 
-from db.config import DB_NAME
+
+APP_NAME = "MyBook Manager"
+
+def get_database_path():
+    app_data = Path(user_data_dir(APP_NAME, appauthor=False))
+    app_data.mkdir(parents=True, exist_ok=True)
+
+    return app_data / "mybookmanager.db"
 
 def get_connection(db_name=None):
-    return sqlite3.connect(db_name if db_name is not None else DB_NAME)
+    return sqlite3.connect(get_database_path())
 
 def clean_author_token(token):
     if not token:

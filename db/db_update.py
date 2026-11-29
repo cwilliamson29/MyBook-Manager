@@ -1,8 +1,9 @@
 import sqlite3
 from db import config
+from db import database
 
 def get_connection():
-    return sqlite3.connect(config.DB_NAME)
+    return sqlite3.connect(database.get_database_path())
 
 def add_to_db(sql, args):
     conn = get_connection()
